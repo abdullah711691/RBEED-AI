@@ -2,33 +2,36 @@
 
 مشروع RBEED AI بواجهة V7 وخادم وسيط آمن لنماذج Gemini.
 
-## مكونات المستودع
-- `site/index.html`: واجهة التطبيق الأصلية (يجب إضافتها قبل تفعيل GitHub Pages).
-- `site/firebase-config.js`: إعدادات Firebase Web العامة فقط.
+## حالة المستودع الحالية
+- ملفات الخادم والحماية وإعدادات النشر موجودة.
+- ملف الواجهة الأصلي `site/index.html` لم يُرفع بعد؛ لذلك لم يتم نشر التطبيق للمستخدمين بعد.
+- ملف `site/firebase-config.js` قالب يحتاج بيانات تطبيق Firebase Web العامة.
+
+## المكونات
+- `site/`: ملفات الواجهة.
 - `backend/`: خادم Node.js يتحقق من Firebase ID Token ويحمي مفتاح Gemini.
 - `render.yaml`: إعداد خدمة Render.
-- `.github/workflows/pages.yml`: نشر الواجهة عبر GitHub Pages.
+- `firestore.rules`: عزل بيانات كل مستخدم.
+- `.github/workflows/pages.yml`: إعداد نشر الواجهة بعد اكتمالها.
 
-## أسرار الخادم
-أضف القيم التالية في لوحة استضافة Render كمتغيرات سرية:
+## الأسرار المطلوبة على Render
 - `GEMINI_API_KEY`: مفتاح Google AI Studio.
-- `FIREBASE_SERVICE_ACCOUNT_JSON`: محتوى JSON لحساب خدمة Firebase Admin.
-- `ALLOWED_ORIGINS`: أصل الموقع المنشور فقط، مثل `https://abdullah711691.github.io`.
+- `FIREBASE_SERVICE_ACCOUNT_JSON`: JSON حساب خدمة Firebase Admin.
+- `ALLOWED_ORIGINS`: أصل الواجهة المنشورة فقط.
+- `RATE_LIMIT_PER_MINUTE`: حد الطلبات بالدقيقة (الافتراضي 20).
 
-لا تضع هذه القيم في GitHub أو داخل ملفات الواجهة.
+لا تضع أي مفتاح أو ملف حساب خدمة في GitHub أو في ملفات الواجهة.
 
 ## إعداد Firebase
 1. أنشئ مشروع Firebase وتطبيق Web.
-2. فعّل Email/Password وAnonymous، وفعّل Google إذا أردت.
-3. ضع إعدادات تطبيق Web العامة في `site/firebase-config.js`.
+2. فعّل Email/Password وAnonymous، وGoogle إذا رغبت.
+3. ضع إعدادات Web العامة في `site/firebase-config.js`.
 4. فعّل Firestore وانشر قواعد `firestore.rules`.
-5. أنشئ Service Account واحفظ JSON في Render فقط.
+5. أنشئ Service Account واحفظ JSON في أسرار Render فقط.
 
 ## النشر
-- Render: أنشئ Web Service من هذا المستودع، مع Root Directory = `backend`، Build = `npm install`، Start = `npm start`.
-- GitHub Pages: من إعدادات المستودع اختر GitHub Actions كمصدر Pages.
-- بعد نشر الخادم، ضع عنوان Render في إعدادات التطبيق داخل حقل Backend Proxy URL.
-- لا تعلن الجاهزية قبل اختبار تسجيل الدخول والدردشة والبث وتوليد الصور والصوت فعلياً.
+- Render: Root Directory = `backend`، Build = `npm install`، Start = `npm start`.
+- GitHub Pages: اختر GitHub Actions كمصدر Pages بعد إضافة `site/index.html`.
+- بعد نشر الخادم، ضع رابط Render في إعدادات التطبيق داخل حقل Backend Proxy URL.
 
-## اختبار الخادم
-`GET /health` يعرض حالة إعداد AI والمصادقة دون كشف أسرار.
+لا تعتبر الخدمة جاهزة قبل اختبار تسجيل الدخول والدردشة والبث وتوليد الصور والصوت end-to-end.
