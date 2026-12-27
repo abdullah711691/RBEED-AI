@@ -1,6 +1,7 @@
 import express from "express";
 import cors from "cors";
 import helmet from "helmet";
+import rateLimit from "express-rate-limit";
 import admin from "firebase-admin";
 
 const app = express();
@@ -14,51 +15,50 @@ app.use(cors({
     return cb(new Error("Origin not allowed"));
   },
   methods: ["GET", "POST", "OPTIONS"],
-  allowedHeaders: ["Content-Type", "Authorization"]
+  allowedHeaders: ["Content-Type", "Authorization"],
+  maxAge: 86400
 }));
-app.use(express.json({ limit: "15mb" }));
+app.use(express.json({ limit: "20mb", strict: true }));
 
 const apiKey = process.env.GEMINI_API_KEY || "";
 let firebaseReady = false;
 try {
-  const serviceAccount = JSON.parse(process.env.FIREBASE_SERVICE_ACCOUNT_JSON || "{}");
-  if (serviceAccount.project_id) {
-    admin.initializeApp({ credential: admin.credential.cert(serviceAccount) });
-    firebaseReady = true;
+  const raw = process.env.FIREBASE_SERVICE_ACCOUNT_JSON;
+  if (raw) {
+    const serviceAccount = JSON.parse(raw);
+    if (serviceAccount.project_id) {
+      admin.initializeApp({ credential: admin.credential.cert(serviceAccount) });
+      firebaseReady = true;
+    }
   }
-} catch {
-  console.error("Firebase Admin configuration is invalid.");
+} catch (error) {
+  console.error("Firebase Admin configuration is invalid:", error.message);
 }
 
-const perUserRate = new Map();
-function rateLimit(req, res, next) {
-  const now = Date.now();
-  const state = perUserRate.get(req.user.uid) || { started: now, count: 0 };
-  if (now - state.started >= 60_000) {
-    state.started = now;
-    state.count = 0;
-  }
-  state.count += 1;
-  perUserRate.set(req.user.uid, state);
-  if (state.count > 20) {
-    return res.status(429).json({ error: { message: "Rate limit exceeded. Try again in one minute." } });
-  }
-  next();
-}
 async function requireUser(req, res, next) {
-  if (!firebaseReady) return res.status(503).json({ error: { message: "Authentication is not configured on the server." } });
+  if (!firebaseReady) return res.status(503).json({ error: { message: "خدمة المصادقة غير مهيأة على الخادم." } });
   const auth = req.get("authorization") || "";
-  if (!auth.startsWith("Bearer ")) return res.status(401).json({ error: { message: "Sign in is required." } });
+  if (!auth.startsWith("Bearer ")) return res.status(401).json({ error: { message: "يلزم تسجيل الدخول قبل استخدام الخدمة." } });
   try {
     req.user = await admin.auth().verifyIdToken(auth.slice(7), true);
     return next();
   } catch {
-    return res.status(401).json({ error: { message: "Invalid or expired sign-in token." } });
+    return res.status(401).json({ error: { message: "جلسة الدخول غير صالحة. سجّل الدخول مجدداً." } });
   }
 }
 
+const limiter = rateLimit({
+  windowMs: 60_000,
+  limit: Number(process.env.RATE_LIMIT_PER_MINUTE || 20),
+  standardHeaders: "draft-7",
+  legacyHeaders: false,
+  keyGenerator: req => req.user?.uid || req.ip,
+  message: { error: { message: "تم تجاوز الحد المسموح مؤقتاً. حاول بعد دقيقة." } }
+});
+
 app.get("/health", (_req, res) => res.json({
-  status: "ok",
+  ok: true,
+  service: "RBEED AI API",
   aiConfigured: Boolean(apiKey),
   authConfigured: firebaseReady
 }));
@@ -70,40 +70,44 @@ const allowedModels = new Set([
   "gemini-2.5-flash-preview-tts"
 ]);
 
-app.post("/v1beta/models/:model/:action", requireUser, rateLimit, async (req, res) => {
-  if (!apiKey) return res.status(503).json({ error: { message: "Gemini API key is not configured." } });
-  const { model, action } = req.params;
-  if (!allowedModels.has(model) || !["generateContent", "streamGenerateContent"].includes(action)) {
-    return res.status(400).json({ error: { message: "Unsupported model or action." } });
-  }
-  const upstreamUrl = new URL(
-    `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:${action}`
-  );
-  if (action === "streamGenerateContent" && req.query.alt === "sse") {
-    upstreamUrl.searchParams.set("alt", "sse");
-  }
+// Frontend uses /v1beta/models/{model}:{action}; the colon is part of the path.
+app.post(/^\/v1beta\/models\/([^:]+):(generateContent|streamGenerateContent)$/, requireUser, limiter, async (req, res) => {
+  const model = req.params[0];
+  const action = req.params[1];
+  if (!allowedModels.has(model)) return res.status(404).json({ error: { message: "النموذج غير مسموح به." } });
+  if (!apiKey) return res.status(503).json({ error: { message: "مفتاح الذكاء الاصطناعي غير مضبوط على الخادم." } });
+
+  const upstreamUrl = new URL(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:${action}`);
+  if (action === "streamGenerateContent" && req.query.alt === "sse") upstreamUrl.searchParams.set("alt", "sse");
   try {
     const upstream = await fetch(upstreamUrl, {
       method: "POST",
       headers: { "Content-Type": "application/json", "x-goog-api-key": apiKey },
       body: JSON.stringify(req.body),
-      signal: AbortSignal.timeout(120000)
+      signal: AbortSignal.timeout(Number(process.env.UPSTREAM_TIMEOUT_MS || 120000))
     });
     res.status(upstream.status);
-    const contentType = upstream.headers.get("content-type");
-    if (contentType) res.setHeader("Content-Type", contentType);
+    res.setHeader("Content-Type", upstream.headers.get("content-type") || "application/json");
+    res.setHeader("Cache-Control", "no-store");
     if (!upstream.body) return res.end();
     const reader = upstream.body.getReader();
     while (true) {
       const { done, value } = await reader.read();
-      if (done) break;
+      if (done || res.destroyed) break;
       if (!res.write(Buffer.from(value))) await new Promise(resolve => res.once("drain", resolve));
     }
     return res.end();
-  } catch {
-    if (!res.headersSent) return res.status(502).json({ error: { message: "AI provider connection failed." } });
+  } catch (error) {
+    if (!res.headersSent) return res.status(error.name === "TimeoutError" ? 504 : 502)
+      .json({ error: { message: "تعذر الاتصال بخدمة الذكاء الاصطناعي." } });
     return res.end();
   }
+});
+
+app.use((err, _req, res, _next) => {
+  if (err.message === "Origin not allowed") return res.status(403).json({ error: { message: "هذا النطاق غير مصرح له." } });
+  console.error("Request error:", err.message);
+  return res.status(400).json({ error: { message: "تعذر معالجة الطلب." } });
 });
 
 const port = Number(process.env.PORT || 3000);
