@@ -1,24 +1,34 @@
 # RBEED AI
 
-RBEED AI frontend and authenticated Gemini API proxy.
+مشروع RBEED AI بواجهة V7 وخادم وسيط آمن لنماذج Gemini.
 
-## Deployment status
-The backend deployment files are included. The original V7 HTML frontend must be committed as `site/index.html` before GitHub Pages can publish the application.
+## مكونات المستودع
+- `site/index.html`: واجهة التطبيق الأصلية (يجب إضافتها قبل تفعيل GitHub Pages).
+- `site/firebase-config.js`: إعدادات Firebase Web العامة فقط.
+- `backend/`: خادم Node.js يتحقق من Firebase ID Token ويحمي مفتاح Gemini.
+- `render.yaml`: إعداد خدمة Render.
+- `.github/workflows/pages.yml`: نشر الواجهة عبر GitHub Pages.
 
-## Deploy backend
-Deploy the `backend/` directory using Render. Set these environment variables privately in the Render dashboard:
-- `GEMINI_API_KEY`: Google AI Studio API key.
-- `FIREBASE_SERVICE_ACCOUNT_JSON`: Firebase Admin service account JSON.
-- `ALLOWED_ORIGINS`: exact frontend origin, e.g. `https://abdullah711691.github.io`.
+## أسرار الخادم
+أضف القيم التالية في لوحة استضافة Render كمتغيرات سرية:
+- `GEMINI_API_KEY`: مفتاح Google AI Studio.
+- `FIREBASE_SERVICE_ACCOUNT_JSON`: محتوى JSON لحساب خدمة Firebase Admin.
+- `ALLOWED_ORIGINS`: أصل الموقع المنشور فقط، مثل `https://abdullah711691.github.io`.
 
-Never commit API keys or service-account credentials.
+لا تضع هذه القيم في GitHub أو داخل ملفات الواجهة.
 
-## Frontend requirements
-- Add the Firebase Web App configuration to the frontend.
-- Enable Firebase Authentication providers.
-- Set the app's proxy URL to the Render service URL.
-- Ensure frontend requests send the Firebase ID token as `Authorization: Bearer <token>`.
-- Configure Firestore Security Rules to isolate every user's data.
+## إعداد Firebase
+1. أنشئ مشروع Firebase وتطبيق Web.
+2. فعّل Email/Password وAnonymous، وفعّل Google إذا أردت.
+3. ضع إعدادات تطبيق Web العامة في `site/firebase-config.js`.
+4. فعّل Firestore وانشر قواعد `firestore.rules`.
+5. أنشئ Service Account واحفظ JSON في Render فقط.
 
-## Important
-GitHub Pages serves static files only. It cannot run Node.js. The AI backend must be deployed separately. Do not announce production readiness until authentication, chat, streaming, image generation and voice features are tested end-to-end.
+## النشر
+- Render: أنشئ Web Service من هذا المستودع، مع Root Directory = `backend`، Build = `npm install`، Start = `npm start`.
+- GitHub Pages: من إعدادات المستودع اختر GitHub Actions كمصدر Pages.
+- بعد نشر الخادم، ضع عنوان Render في إعدادات التطبيق داخل حقل Backend Proxy URL.
+- لا تعلن الجاهزية قبل اختبار تسجيل الدخول والدردشة والبث وتوليد الصور والصوت فعلياً.
+
+## اختبار الخادم
+`GET /health` يعرض حالة إعداد AI والمصادقة دون كشف أسرار.
