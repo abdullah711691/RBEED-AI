@@ -1,0 +1,12 @@
+{
+  "version": 2,
+  "buildCommand": "npm run build",
+  "outputDirectory": "site",
+  "functions": {
+    "api/[[...route]].js": { "maxDuration": 60 }
+  },
+  "rewrites": [
+    { "source": "/health", "destination": "/api/health" },
+    { "source": "/v1beta/:path*", "destination": "/api/v1beta/:path*" }
+  ]
+}
